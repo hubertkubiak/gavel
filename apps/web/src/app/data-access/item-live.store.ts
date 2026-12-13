@@ -125,6 +125,7 @@ export class ItemLiveStore {
     const e = event.event;
     switch (e.case) {
       case 'snapshot':
+        this.resetIfRelisted(e.value);
         this.item.set(e.value);
         this.connection.set(e.value.status === ItemStatus.ENDED ? 'ended' : 'live');
         this.syncHistory(itemId, e.value.bidCount);
@@ -145,6 +146,16 @@ export class ItemLiveStore {
         return exhaustive;
       }
     }
+  }
+
+  /** Same id but a different `ends_at` is a new auction — drop the previous one's bids. */
+  private resetIfRelisted(next: Item): void {
+    const prev = this.item();
+    if (!prev?.endsAt || !next.endsAt) return;
+    if (timestampMs(prev.endsAt) === timestampMs(next.endsAt)) return;
+    this.historySub?.unsubscribe();
+    this.bids.set([]);
+    this.historyFor = -1;
   }
 
   private onBid(bid: Bid): void {

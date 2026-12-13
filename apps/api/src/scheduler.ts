@@ -6,13 +6,18 @@ import type { AuctionStore } from './auction.store.js';
 /** Largest delay `setTimeout` accepts (2^31 − 1 ms, ~24.8 days). */
 const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 
-/** Closes every auction at its `ends_at` and broadcasts `auction_ended`. */
+/**
+ * Closes every auction at its `ends_at` and broadcasts `auction_ended`.
+ * With `relistAfterMs > 0` an ended seed auction starts over after that delay,
+ * so a long-running public demo never runs out of active items.
+ */
 export class AuctionScheduler {
   private readonly timers = new Map<string, NodeJS.Timeout>();
 
   constructor(
     private readonly store: AuctionStore,
     private readonly events: AuctionEvents,
+    private readonly relistAfterMs = 0,
   ) {}
 
   start(): void {
@@ -38,6 +43,17 @@ export class AuctionScheduler {
     if (!item || item.status === ItemStatus.ENDED) return;
     this.store.end(item);
     this.events.emitEnded(item);
+    if (this.relistAfterMs > 0) {
+      this.timers.set(
+        itemId,
+        setTimeout(() => this.relist(itemId), this.relistAfterMs),
+      );
+    }
+  }
+
+  private relist(itemId: string): void {
+    this.timers.delete(itemId);
+    if (this.store.relist(itemId)) this.schedule(itemId);
   }
 
   stop(): void {

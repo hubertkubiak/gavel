@@ -1,0 +1,13 @@
+# Render Blueprint: Dashboard → New → Blueprint → pick this repository.
+services:
+  - type: web
+    name: gavel
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz
+    envVars:
+      # Ended auctions start over after 2 minutes, so the demo always has active ones.
+      - key: RELIST_AFTER_S
+        value: '120'

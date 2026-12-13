@@ -64,15 +64,37 @@ SEED_FAST=1 docker compose up --build   # aukcje kończą się w 1–5 min
 </details>
 
 <details>
+<summary><b>Publiczne demo na Render</b></summary>
+
+[`render.yaml`](render.yaml) opisuje jeden darmowy serwis: kontener z głównego [`Dockerfile`](Dockerfile), w którym Fastify serwuje i RPC, i zbudowany front.
+
+1. Wypchnij repo na GitHuba.
+2. W [Render Dashboard](https://dashboard.render.com) wybierz **New → Blueprint**, wskaż repo i zatwierdź.
+3. Po zbudowaniu obrazu Render poda publiczny adres `https://….onrender.com`.
+
+Darmowy serwis usypia po 15 minutach bez ruchu, a pierwsze wejście budzi go około minuty. Stan jest w pamięci, więc po uśpieniu aukcje startują od nowa.
+
+Ten sam kontener lokalnie:
+
+```bash
+docker build -t gavel .
+docker run --rm -p 8080:8080 -e RELIST_AFTER_S=120 gavel   # → http://localhost:8080
+```
+
+</details>
+
+<details>
 <summary><b>Zmienne środowiskowe API</b></summary>
 
-| Zmienna      | Domyślnie               | Opis                                                               |
-| ------------ | ----------------------- | ------------------------------------------------------------------ |
-| `PORT`       | `8080`                  | Port serwera Fastify                                               |
-| `WEB_ORIGIN` | `http://localhost:4200` | Dozwolone originy CORS (po przecinku)                              |
-| `SEED_FAST`  | `0`                     | `1` skraca czasy aukcji z 3–30 min do 1–5 min (`pnpm dev:fast`)    |
-| `LATENCY_MS` | `0`                     | Sztuczne opóźnienie unary — pokazuje skeletony i blokadę przycisku |
-| `RPC_LOG`    | `1`                     | `0` wyłącza log `[rpc] Method 12.3ms`                              |
+| Zmienna          | Domyślnie               | Opis                                                                                |
+| ---------------- | ----------------------- | ----------------------------------------------------------------------------------- |
+| `PORT`           | `8080`                  | Port serwera Fastify                                                                |
+| `WEB_ORIGIN`     | `http://localhost:4200` | Dozwolone originy CORS (po przecinku)                                               |
+| `SEED_FAST`      | `0`                     | `1` skraca czasy aukcji z 3–30 min do 1–5 min (`pnpm dev:fast`)                     |
+| `LATENCY_MS`     | `0`                     | Sztuczne opóźnienie unary — pokazuje skeletony i blokadę przycisku                  |
+| `RPC_LOG`        | `1`                     | `0` wyłącza log `[rpc] Method 12.3ms`                                               |
+| `RELIST_AFTER_S` | `0`                     | Po tylu sekundach zakończona aukcja startuje od nowa; `0` wyłącza                   |
+| `WEB_ROOT`       | —                       | Katalog ze zbudowanym frontem serwowanym przez API (ustawia go główny `Dockerfile`) |
 
 Front: `apps/web/src/environments/environment.ts` (dev) i `environment.prod.ts` (build produkcyjny, `apiUrl: '/'` — to samo origin przez nginx) — `apiUrl`, `useBinaryFormat`, `protocol`.
 

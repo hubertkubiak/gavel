@@ -1,6 +1,8 @@
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { ItemStatus } from '@gavel/proto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AuctionEvents } from '../src/auction.events.js';
+import { AuctionStore } from '../src/auction.store.js';
 import { AuctionScheduler } from '../src/scheduler.js';
 import { fixture } from './helpers.js';
 
@@ -47,6 +49,27 @@ describe('AuctionScheduler', () => {
     vi.advanceTimersByTime(5 * day - 60_000);
     expect(store.get('lamp')?.status).toBe(ItemStatus.ENDED);
     scheduler.stop();
+  });
+
+  it('re-lists an ended seed auction as a fresh one, repeatedly', () => {
+    vi.useFakeTimers();
+    const store = AuctionStore.seeded({ fast: true });
+    const scheduler = new AuctionScheduler(store, new AuctionEvents(), 30_000);
+    scheduler.start();
+    const id = 'rangefinder-1957'; // ends after 1 min with SEED_FAST
+    const first = store.get(id)!;
+    store.recordBid(first, 'alice', first.startingPrice!);
+
+    for (let round = 0; round < 2; round++) {
+      vi.advanceTimersByTime(60_000);
+      expect(store.get(id)?.status).toBe(ItemStatus.ENDED);
+      vi.advanceTimersByTime(30_000);
+      expect(store.get(id)).toMatchObject({ status: ItemStatus.ACTIVE, bidCount: 0 });
+      expect(store.recentBids(id)).toEqual([]);
+    }
+    expect(first.status).toBe(ItemStatus.ENDED); // open streams keep the old object
+    scheduler.stop();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('is idempotent', () => {

@@ -115,6 +115,7 @@ export class AuctionStore {
   readonly items = new Map<string, Item>();
   readonly bids = new Map<string, Bid[]>();
   private seq = 0;
+  private fast = false;
 
   constructor(private readonly clock: Clock = Date.now) {}
 
@@ -129,26 +130,39 @@ export class AuctionStore {
   }
 
   seed(fast: boolean): void {
+    this.fast = fast;
+    for (const s of SEED) this.addSeedItem(s);
+  }
+
+  /**
+   * Replaces a seeded item with a fresh auction under the same id. A new object, not a
+   * mutation: streams may still hold the ended item. Returns false for non-seeded items.
+   */
+  relist(id: string): boolean {
+    const seed = SEED.find((s) => s.id === id);
+    if (seed) this.addSeedItem(seed);
+    return seed !== undefined;
+  }
+
+  private addSeedItem(s: SeedItem): void {
     const now = this.now();
-    for (const s of SEED) {
-      const minutes = fast ? s.endsIn[1] : s.endsIn[0];
-      const item = create(ItemSchema, {
-        id: s.id,
-        title: s.title,
-        description: s.description,
-        imageUrl: s.image,
-        startingPrice: pln(s.start),
-        currentPrice: pln(s.start),
-        minIncrement: pln(s.increment),
-        endsAt: timestampFromMs(now + minutes * 60_000),
-        status: ItemStatus.ACTIVE,
-      });
-      this.add(item);
-      s.bids.forEach(([bidder, zloty], i) => {
-        const placedAt = now - (s.bids.length - i) * 47_000;
-        this.recordBid(item, bidder, pln(zloty), placedAt);
-      });
-    }
+    const minutes = this.fast ? s.endsIn[1] : s.endsIn[0];
+    const item = create(ItemSchema, {
+      id: s.id,
+      title: s.title,
+      description: s.description,
+      imageUrl: s.image,
+      startingPrice: pln(s.start),
+      currentPrice: pln(s.start),
+      minIncrement: pln(s.increment),
+      endsAt: timestampFromMs(now + minutes * 60_000),
+      status: ItemStatus.ACTIVE,
+    });
+    this.add(item);
+    s.bids.forEach(([bidder, zloty], i) => {
+      const placedAt = now - (s.bids.length - i) * 47_000;
+      this.recordBid(item, bidder, pln(zloty), placedAt);
+    });
   }
 
   add(item: Item): void {

@@ -22,6 +22,7 @@ const item = create(ItemSchema, {
   currentPrice: pln(100),
   minIncrement: pln(10),
   status: ItemStatus.ACTIVE,
+  endsAt: timestampFromMs(Date.now() + 60_000),
   leadingBidder: 'alice',
   bidCount: 1,
 });
@@ -39,9 +40,13 @@ function setup(nick: string | null = 'alice', script?: (push: (e: ItemEvent) => 
   let push!: (e: ItemEvent) => void;
   let fail!: (e: unknown) => void;
   let watchCalls = 0;
+  let current = item;
   const transport = createRouterTransport(({ service }) => {
     service(AuctionService, {
-      getItem: () => ({ item, recentBids: [bid('b1', 'alice', 100)] }),
+      getItem: () => ({
+        item: current,
+        recentBids: current === item ? [bid('b1', 'alice', 100)] : [bid('n1', 'carol', 100)],
+      }),
       async *watchItem(req) {
         watchCalls++;
         if (req.itemId === 'ghost') throw new ConnectError('nope', Code.NotFound);
@@ -56,7 +61,7 @@ function setup(nick: string | null = 'alice', script?: (push: (e: ItemEvent) => 
           error = e;
           wake?.();
         };
-        yield create(ItemEventSchema, { event: { case: 'snapshot', value: item }, viewers: 2 });
+        yield create(ItemEventSchema, { event: { case: 'snapshot', value: current }, viewers: 2 });
         script?.(push);
         for (;;) {
           if (error) throw error;
@@ -83,6 +88,7 @@ function setup(nick: string | null = 'alice', script?: (push: (e: ItemEvent) => 
     push: (e: ItemEvent) => push(e),
     fail: (e: unknown) => fail(e),
     watchCalls: () => watchCalls,
+    relist: (next: typeof item) => (current = next),
   };
 }
 
@@ -163,6 +169,19 @@ describe('ItemLiveStore', () => {
     await new Promise((r) => setTimeout(r, 1100));
     expect(watchCalls()).toBe(2);
     expect(store.connection()).toBe('live');
+  });
+
+  it('drops the old bid history when the item was re-listed while offline', async () => {
+    const { store, fail, relist } = setup();
+    store.connect('lamp');
+    await settle();
+    expect(store.bids().map((b) => b.id)).toEqual(['b1']);
+
+    // Same id and bid count, new ends_at: a different auction.
+    relist({ ...item, endsAt: timestampFromMs(Date.now() + 120_000) });
+    fail(new ConnectError('down', Code.Unavailable));
+    await new Promise((r) => setTimeout(r, 1150));
+    expect(store.bids().map((b) => b.id)).toEqual(['n1']);
   });
 
   it('uses exponential backoff capped at 30 s', () => {

@@ -17,6 +17,7 @@
     "@connectrpc/connect-fastify": "^2.3.0",
     "@connectrpc/connect-node": "^2.3.0",
     "@fastify/cors": "^11.3.1",
+    "@fastify/static": "^11.0.0",
     "@gavel/proto": "workspace:*",
     "fastify": "^5.12.7"
   },

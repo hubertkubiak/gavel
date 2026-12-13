@@ -7,6 +7,7 @@ import { AuctionStore } from './auction.store.js';
 import { authInterceptor, latencyInterceptor, loggingInterceptor } from './auth.interceptor.js';
 import { createRoutes } from './routes.js';
 import { AuctionScheduler } from './scheduler.js';
+import { registerWeb } from './web.js';
 
 export interface AppOptions {
   store?: AuctionStore;
@@ -16,13 +17,17 @@ export interface AppOptions {
   heartbeatMs?: number;
   corsOrigins?: string[];
   log?: boolean;
+  /** Re-list an ended seed auction after this delay; 0 (default) leaves it ended. */
+  relistAfterMs?: number;
+  /** Directory with the built Angular app to serve from the same origin. */
+  webRoot?: string;
 }
 
 /** Builds the Fastify app with the Connect plugin. Shared by main.ts and integration tests. */
 export async function buildApp(options: AppOptions = {}) {
   const store = options.store ?? AuctionStore.seeded({ fast: options.seedFast });
   const events = options.events ?? new AuctionEvents();
-  const scheduler = new AuctionScheduler(store, events);
+  const scheduler = new AuctionScheduler(store, events, options.relistAfterMs);
 
   const app = fastify({ logger: false });
 
@@ -48,6 +53,8 @@ export async function buildApp(options: AppOptions = {}) {
   });
 
   app.get('/healthz', () => ({ ok: true }));
+
+  if (options.webRoot) await registerWeb(app, options.webRoot);
 
   scheduler.start();
   // preClose runs before the server stops accepting and waits for in-flight requests.
