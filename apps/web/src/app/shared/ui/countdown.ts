@@ -21,7 +21,7 @@ export function formatRemaining(ms: number): string {
   `,
   host: {
     class: 'font-mono tabular-nums inline-flex items-center gap-1',
-    '[class.text-warn]': 'phase() !== "normal"',
+    '[class.text-warn]': 'phase() === "warning" || phase() === "critical"',
     '[class.animate-pulse-slow]': 'phase() === "warning"',
     '[class.animate-pulse-fast]': 'phase() === "critical"',
     '[class.text-muted]': 'phase() === "over"',
