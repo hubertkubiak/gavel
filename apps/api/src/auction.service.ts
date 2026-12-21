@@ -1,17 +1,29 @@
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, type HandlerContext, type ServiceImpl } from '@connectrpc/connect';
-import { AuctionService, BidRejectedDetailSchema, ItemEventSchema, ItemStatus } from '@gavel/proto';
+import {
+  AuctionService,
+  type Bid,
+  BidRejectedDetailSchema,
+  ItemEventSchema,
+  ItemStatus,
+} from '@gavel/proto';
 import type { AuctionEvents } from './auction.events.js';
 import { CURRENCY, type AuctionStore } from './auction.store.js';
 import { kNickname } from './auth.interceptor.js';
 import { RateLimiter } from './rate-limiter.js';
+import { ReplayCache } from './replay-cache.js';
+
+export const REQUEST_ID_MAX_LENGTH = 128;
+export const REPLAY_TTL_MS = 10 * 60_000;
 
 export interface AuctionServiceDeps {
   store: AuctionStore;
   events: AuctionEvents;
   rateLimiter?: RateLimiter;
   heartbeatMs?: number;
+  /** Accepted bids by bidder + item + request_id, for replaying retried PlaceBid calls. */
+  replays?: ReplayCache<Bid>;
 }
 
 export function createAuctionService({
@@ -19,6 +31,7 @@ export function createAuctionService({
   events,
   rateLimiter = new RateLimiter(5, 1000, () => store.now()),
   heartbeatMs = 15_000,
+  replays = new ReplayCache<Bid>(REPLAY_TTL_MS, () => store.now()),
 }: AuctionServiceDeps): ServiceImpl<typeof AuctionService> {
   const requireItem = (itemId: string) => {
     if (!itemId) throw new ConnectError('item_id is required', Code.InvalidArgument);
@@ -50,8 +63,21 @@ export function createAuctionService({
       if (amount.currency !== CURRENCY) {
         throw new ConnectError(`currency must be ${CURRENCY}`, Code.InvalidArgument);
       }
+      if (req.requestId.length > REQUEST_ID_MAX_LENGTH) {
+        throw new ConnectError('request_id is too long', Code.InvalidArgument);
+      }
       // 2. NOT_FOUND
       const item = requireItem(req.itemId);
+      // A retry of a bid we already accepted (its response was lost): answer with the
+      // original bid before the checks below, which it would now fail — the minimum has
+      // moved past it. Keyed by bidder, so one user can't replay another's request.
+      const bidderForReplay = ctx.values.get(kNickname);
+      const replayKey =
+        req.requestId && bidderForReplay
+          ? JSON.stringify([bidderForReplay, item.id, req.requestId])
+          : undefined;
+      const replayed = replayKey ? replays.get(replayKey) : undefined;
+      if (replayed) return { bid: replayed, item };
       // 3. FAILED_PRECONDITION
       // The scheduler's timer may fire a few ms late — `ends_at` is the source of truth.
       const pastEnd = item.endsAt !== undefined && timestampMs(item.endsAt) <= store.now();
@@ -74,6 +100,7 @@ export function createAuctionService({
       // Write + broadcast happen synchronously in a single tick, so two concurrent
       // bids can never both win at the same price.
       const bid = store.recordBid(item, bidder, amount);
+      if (replayKey) replays.set(replayKey, bid);
       events.emitBid(bid);
       return { bid, item };
     },

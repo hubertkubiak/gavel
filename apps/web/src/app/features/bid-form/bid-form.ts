@@ -15,16 +15,28 @@ import type { Money } from '@gavel/proto';
 import { LucideGavel } from '@lucide/angular';
 import { toast } from 'ngx-sonner';
 import { firstValueFrom } from 'rxjs';
-import { toUiError } from '../../core/grpc/grpc-error';
+import { isOutcomeUnknown, toUiError } from '../../core/grpc/grpc-error';
 import { NicknameService } from '../../core/services/nickname.service';
 import { AuctionApi } from '../../data-access/auction.api';
 import { formatMinor, toMajor, toMinor } from '../../shared/ui/money';
 
 const QUICK = [10, 50, 100];
 
+/** crypto.randomUUID needs a secure context; getRandomValues works on plain http too. */
+function newRequestId(): string {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
+    b.toString(16).padStart(2, '0'),
+  ).join('');
+}
+
 /**
  * US-5: place a bid. Prefilled with the minimum, button busy while sending.
  * Deliberately NOT optimistic — the price changes only when the stream says so.
+ *
+ * Every bid carries an idempotency key. After a timeout or a dropped connection nobody
+ * knows whether the bid went through, so the next click reuses the key: the server then
+ * returns the earlier bid instead of accepting a second, higher one.
  * On phones it docks as a sticky bottom bar with quick "+10 / +50 / +100 zł" buttons.
  */
 @Component({
@@ -108,6 +120,8 @@ export class BidForm {
   protected readonly quick = QUICK;
   protected readonly serverError = signal<string | null>(null);
   protected readonly busy = signal(false);
+  /** Key of a bid whose outcome is unknown; reused until the server gives an answer. */
+  private pendingRequestId: string | null = null;
 
   protected readonly minimumMajor = computed(() => toMajor(this.minimum().amountMinor));
   protected readonly minimumLabel = computed(() => formatMinor(this.minimum().amountMinor));
@@ -160,12 +174,20 @@ export class BidForm {
         amountMinor: toMinor(this.model().amount),
         currency: this.minimum().currency,
       };
+      const requestId = (this.pendingRequestId ??= newRequestId());
       try {
-        const res = await firstValueFrom(this.api.placeBid(this.itemId(), amount));
-        toast.success('Oferta przyjęta', {
-          description: `${formatMinor(res.bid?.amount?.amountMinor ?? amount.amountMinor)} — prowadzisz!`,
+        const res = await firstValueFrom(this.api.placeBid(this.itemId(), amount, requestId));
+        this.pendingRequestId = null;
+        const accepted = res.bid?.amount?.amountMinor ?? amount.amountMinor;
+        const leading = res.item?.leadingBidder === this.nicknames.nickname();
+        // A different amount means the server replayed the earlier bid that timed out.
+        const title =
+          accepted === amount.amountMinor ? 'Oferta przyjęta' : 'Twoja wcześniejsza oferta dotarła';
+        toast.success(title, {
+          description: `${formatMinor(accepted)}${leading ? ' — prowadzisz!' : ''}`,
         });
       } catch (err) {
+        if (!isOutcomeUnknown(err)) this.pendingRequestId = null;
         const ui = toUiError(err);
         if (ui.code === Code.Unauthenticated) await this.goToNickname();
         else this.serverError.set(ui.message);

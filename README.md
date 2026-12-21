@@ -236,6 +236,7 @@ Pieniądze to `int64 amount_minor` (grosze) — w TypeScript `bigint`, bez float
 
 - **`WatchItem` to `async function*`.** Najpierw `yield` snapshotu, potem pętla po zdarzeniach z emitera. Rozłączenie klienta → `ctx.signal` kończy pętlę, `finally` zdejmuje listenery i zmniejsza licznik oglądających.
 - **Jeden tick.** `PlaceBid` waliduje, zapisuje i emituje synchronicznie — dwie równoległe oferty nie wygrają tej samej ceny (jest na to test).
+- **Idempotentne `PlaceBid`.** Każda oferta niesie `request_id`. Gdy odpowiedź zginie (deadline 10 s, zerwane połączenie), ponowne kliknięcie wysyła ten sam klucz, a serwer zwraca pierwotną ofertę, zamiast przyjąć drugą, wyższą.
 - **Heartbeat co 15 s** z samym `viewers`, żeby proxy i przeglądarka nie zamknęły bezczynnego połączenia.
 - **Autoryzacja „na niby”.** Interceptor czyta `Bearer <nick>` i wkłada go do `contextValues`. Odczyt katalogu jest anonimowy.
 

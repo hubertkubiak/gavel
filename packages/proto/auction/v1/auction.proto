@@ -70,6 +70,10 @@ message PlaceBidRequest {
   string item_id = 1;
   Money amount = 2;
   // bidder pochodzi z nagłówka autoryzacji, nie z body
+
+  // Klucz idempotencji (np. UUID, maks. 128 znaków). Ponowienie z tym samym kluczem
+  // w ciągu 10 minut zwraca pierwotną ofertę, zamiast składać drugą. Puste = bez deduplikacji.
+  string request_id = 3;
 }
 
 message PlaceBidResponse {

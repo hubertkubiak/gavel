@@ -29,9 +29,45 @@ describe('PlaceBid', () => {
     ['negative amount', { itemId: 'lamp', amount: pln(-5) }],
     ['missing amount', { itemId: 'lamp' }],
     ['wrong currency', { itemId: 'lamp', amount: { amountMinor: 15_000n, currency: 'EUR' } }],
+    ['oversized request_id', { itemId: 'lamp', amount: pln(150), requestId: 'x'.repeat(129) }],
   ])('rejects %s with INVALID_ARGUMENT', async (_, req) => {
     const { client, as } = fixture();
     expect(await codeOf(client.placeBid(req, as('alice')))).toBe(Code.InvalidArgument);
+  });
+
+  it('answers a retried request with the original bid instead of placing a second one', async () => {
+    const { client, store, as } = fixture();
+    const first = await client.placeBid(
+      { itemId: 'lamp', amount: pln(150), requestId: 'r1' },
+      as('alice'),
+    );
+    // The response got lost; the form has since moved on to the new minimum (160 zł).
+    const retry = await client.placeBid(
+      { itemId: 'lamp', amount: pln(160), requestId: 'r1' },
+      as('alice'),
+    );
+    expect(retry.bid?.id).toBe(first.bid?.id);
+    expect(retry.bid?.amount?.amountMinor).toBe(15_000n);
+    expect(store.get('lamp')?.bidCount).toBe(1);
+
+    // A new request id is a new bid.
+    const next = await client.placeBid(
+      { itemId: 'lamp', amount: pln(160), requestId: 'r2' },
+      as('alice'),
+    );
+    expect(next.bid?.id).not.toBe(first.bid?.id);
+    expect(store.get('lamp')?.bidCount).toBe(2);
+  });
+
+  it('scopes request ids to the bidder', async () => {
+    const { client, store, as } = fixture();
+    await client.placeBid({ itemId: 'lamp', amount: pln(150), requestId: 'same' }, as('alice'));
+    const bob = await client.placeBid(
+      { itemId: 'lamp', amount: pln(160), requestId: 'same' },
+      as('bob'),
+    );
+    expect(bob.bid?.bidder).toBe('bob');
+    expect(store.get('lamp')?.bidCount).toBe(2);
   });
 
   it('rejects unknown items with NOT_FOUND', async () => {

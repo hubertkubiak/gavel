@@ -35,12 +35,23 @@ export function toUiError(err: unknown): UiError {
       return { ...base, message: 'Wybierz nick, żeby licytować' };
     case Code.ResourceExhausted:
       return { ...base, message: 'Zwolnij — za dużo ofert' };
+    case Code.DeadlineExceeded:
+      return { ...base, message: 'Brak odpowiedzi serwera. Spróbuj ponownie.' };
     case Code.Unavailable:
     case Code.Unknown:
       return { ...base, message: 'Łączę ponownie…' };
     default:
       return { ...base, message: 'Coś poszło nie tak. Spróbuj ponownie.' };
   }
+}
+
+/**
+ * The request may or may not have reached the server, e.g. PlaceBid timed out.
+ * Every other error is a definite answer from the server.
+ */
+export function isOutcomeUnknown(err: unknown): boolean {
+  const { code } = ConnectError.from(err);
+  return code === Code.DeadlineExceeded || code === Code.Unavailable || code === Code.Unknown;
 }
 
 /** Only transport-level failures are worth retrying. */

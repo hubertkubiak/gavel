@@ -5,6 +5,9 @@ import type { Observable } from 'rxjs';
 import { fromStream, fromUnary } from '../core/grpc/from-stream';
 import { AUCTION_CLIENT } from '../core/grpc/grpc-client.token';
 
+/** PlaceBid deadline: without one a dead connection keeps the button spinning. */
+export const PLACE_BID_TIMEOUT_MS = 10_000;
+
 /**
  * Thin wrapper over the generated client. Components only ever see Observables —
  * unsubscribing aborts the request (`CallOptions.signal`), e.g. on route change.
@@ -21,8 +24,14 @@ export class AuctionApi {
     return fromUnary((signal) => this.client.getItem({ itemId }, { signal }));
   }
 
-  placeBid(itemId: string, amount: MessageInitShape<typeof MoneySchema>) {
-    return fromUnary((signal) => this.client.placeBid({ itemId, amount }, { signal }));
+  /** `requestId` is the idempotency key: reuse it to retry a bid whose outcome is unknown. */
+  placeBid(itemId: string, amount: MessageInitShape<typeof MoneySchema>, requestId: string) {
+    return fromUnary((signal) =>
+      this.client.placeBid(
+        { itemId, amount, requestId },
+        { signal, timeoutMs: PLACE_BID_TIMEOUT_MS },
+      ),
+    );
   }
 
   watchItem(itemId: string): Observable<ItemEvent> {

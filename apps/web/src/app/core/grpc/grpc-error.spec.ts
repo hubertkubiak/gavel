@@ -10,6 +10,7 @@ describe('toUiError', () => {
     [Code.FailedPrecondition, 'Aukcja zakończona'],
     [Code.ResourceExhausted, 'Zwolnij — za dużo ofert'],
     [Code.Unavailable, 'Łączę ponownie…'],
+    [Code.DeadlineExceeded, 'Brak odpowiedzi serwera. Spróbuj ponownie.'],
   ])('maps code %s to a UI message', (code, message) => {
     expect(toUiError(new ConnectError('x', code)).message).toBe(message);
   });
